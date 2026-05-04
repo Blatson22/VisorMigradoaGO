@@ -1,0 +1,6 @@
+[project]
+name = "cleanbot"
+version = "1.0.0"
+description = "Limpiador de archivos profesional — compatible con Windows, macOS y Linux"
+requires-python = ">=3.9"
+dependencies = []

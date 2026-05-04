@@ -1,0 +1,659 @@
+{% extends "base.html" %}
+
+{% block title %}{{ document.filename }} — DocVault{% endblock %}
+
+{% block head %}
+<style>
+  .view-header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1.25rem;
+    flex-wrap: wrap;
+  }
+  .view-header-info { flex: 1; min-width: 0; }
+  .view-header-info h1 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin: 0 0 0.25rem;
+  }
+  .view-header-info .meta {
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  /* ── PDF toolbar ── */
+  .pdf-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 1rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    flex-wrap: wrap;
+  }
+  .pdf-toolbar .page-info { font-size:0.82rem; color:var(--text-secondary); margin:0 0.25rem; white-space:nowrap; }
+  .btn-tool {
+    background: var(--bg-surface); border: 1px solid var(--border); color: var(--text-secondary);
+    padding: 0.4rem 0.75rem; border-radius: var(--radius-sm); font-size: 0.82rem; font-weight: 600;
+    cursor: pointer; transition: all var(--transition); display: inline-flex; align-items: center;
+    gap: 0.3rem; font-family: 'Inter', sans-serif;
+  }
+  .btn-tool:hover:not(:disabled) { background:var(--bg-card-hover); color:var(--text-primary); border-color:rgba(255,255,255,.15); }
+  .btn-tool:disabled { opacity:.35; cursor:not-allowed; }
+  .zoom-select {
+    background:var(--bg-surface); border:1px solid var(--border); color:var(--text-secondary);
+    padding:.4rem .5rem; border-radius:var(--radius-sm); font-size:.82rem; font-family:'Inter',sans-serif; cursor:pointer; outline:none;
+  }
+  .zoom-select:focus { border-color:var(--border-focus); }
+  .toolbar-sep { width:1px; height:20px; background:var(--border); margin:0 .1rem; }
+  .toolbar-spacer { flex:1; }
+
+  /* ── PDF scroll area ── */
+  .pdf-scroll-area {
+    overflow-y:auto; overflow-x:auto; background:#525659;
+    border:1px solid var(--border); border-top:none;
+    border-radius:0 0 var(--radius) var(--radius);
+    min-height:70vh; max-height:80vh;
+    display:flex; flex-direction:column; align-items:center;
+    padding:1rem .5rem; gap:.75rem; box-shadow:var(--shadow-lg);
+  }
+  .pdf-page-canvas { display:block; box-shadow:0 2px 12px rgba(0,0,0,.5); border-radius:2px; max-width:100%; }
+  .pdf-loading { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1rem; color:var(--text-secondary); font-size:.875rem; padding:4rem 2rem; }
+  .spinner { width:36px; height:36px; border:3px solid var(--border); border-top-color:var(--primary); border-radius:50%; animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  /* ── Image viewer ── */
+  .img-viewer {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 60vh;
+    padding: 1.5rem;
+    box-shadow: var(--shadow-lg);
+  }
+  .img-viewer img {
+    max-width: 100%;
+    max-height: 80vh;
+    border-radius: var(--radius-sm);
+    object-fit: contain;
+  }
+
+  /* ── Video / Audio viewer ── */
+  .media-viewer {
+    background: #000;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+  }
+  .media-viewer video { width: 100%; max-height: 80vh; display: block; }
+  .audio-viewer {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 3rem 2rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5rem;
+    box-shadow: var(--shadow-lg);
+  }
+  .audio-viewer .audio-icon {
+    width: 80px; height: 80px; border-radius: 20px;
+    background: linear-gradient(135deg, var(--primary), var(--accent));
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 32px var(--primary-glow);
+  }
+  .audio-viewer audio { width: 100%; max-width: 480px; }
+
+  /* ── Text viewer ── */
+  .text-viewer {
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: auto;
+    max-height: 80vh;
+    box-shadow: var(--shadow-lg);
+  }
+  .text-viewer pre {
+    margin: 0;
+    padding: 1.5rem;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+    font-size: 0.85rem;
+    line-height: 1.7;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  /* ── Office viewer ── */
+  .office-viewer {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    background: white;
+  }
+  .office-viewer iframe { width: 100%; height: 80vh; border: none; display: block; }
+
+  /* ── Download-only ── */
+  .download-viewer {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 4rem 2rem;
+    text-align: center;
+    box-shadow: var(--shadow-lg);
+  }
+  .download-viewer .dl-icon {
+    width: 72px; height: 72px; border-radius: 18px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    display: inline-flex; align-items: center; justify-content: center;
+    margin-bottom: 1.25rem;
+  }
+  .download-viewer h3 { font-size: 1rem; font-weight: 600; margin-bottom: .5rem; }
+  .download-viewer p { color: var(--text-secondary); font-size: .875rem; margin-bottom: 1.5rem; }
+  .btn-download-big {
+    display: inline-flex; align-items: center; gap: .5rem;
+    background: linear-gradient(135deg, var(--primary), var(--primary-dark));
+    color: white; border: none; padding: .75rem 2rem;
+    border-radius: var(--radius-sm); font-weight: 600; font-size: .9rem;
+    cursor: pointer; text-decoration: none;
+    box-shadow: 0 4px 14px var(--primary-glow);
+    transition: all var(--transition);
+  }
+  .btn-download-big:hover { color: white; opacity: .9; transform: translateY(-1px); }
+
+  /* ── Conversion tools panel ── */
+  .tools-panel {
+    margin-top: 1.5rem;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .tools-panel-header {
+    display: flex; align-items: center; gap: .65rem;
+    padding: .9rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer; user-select: none;
+  }
+  .tools-panel-header svg { color: var(--primary); flex-shrink: 0; }
+  .tools-panel-header h3 {
+    font-size: .9rem; font-weight: 700; margin: 0; flex: 1;
+  }
+  .tools-panel-header .chevron {
+    transition: transform .25s ease; color: var(--text-secondary);
+  }
+  .tools-panel.open .chevron { transform: rotate(180deg); }
+  .tools-body {
+    display: none; padding: 1.25rem;
+    gap: .75rem;
+    flex-wrap: wrap;
+  }
+  .tools-panel.open .tools-body { display: flex; }
+  .tool-btn {
+    display: inline-flex; align-items: center; gap: .5rem;
+    background: var(--bg-surface); border: 1px solid var(--border);
+    color: var(--text-primary); padding: .6rem 1rem;
+    border-radius: var(--radius-sm); font-size: .82rem; font-weight: 600;
+    cursor: pointer; font-family: 'Inter', sans-serif;
+    text-decoration: none; transition: all var(--transition);
+    position: relative; overflow: hidden;
+  }
+  .tool-btn:hover { border-color: var(--primary); color: var(--primary); background: rgba(99,102,241,.08); }
+  .tool-btn .tool-icon { font-size: 1rem; line-height: 1; }
+  .tool-btn .tool-arrow {
+    margin-left: .15rem; font-size: .7rem; opacity: .5;
+  }
+  .tool-btn.working { opacity: .6; pointer-events: none; }
+  .tool-btn.working::after {
+    content: ''; position: absolute; bottom: 0; left: 0; height: 2px;
+    background: linear-gradient(90deg, var(--primary), var(--accent));
+    animation: tool-progress 1.4s ease-in-out infinite;
+    width: 40%;
+  }
+  @keyframes tool-progress {
+    0%   { left: -40%; }
+    100% { left: 100%; }
+  }
+  .tools-note {
+    font-size: .75rem; color: var(--text-secondary);
+    width: 100%; padding-top: .25rem;
+  }
+
+  /* badge inline */
+  .type-badge-sm {
+    font-size: .68rem; font-weight: 700; padding: 2px 7px;
+    border-radius: 99px; border: 1px solid; text-transform: uppercase; letter-spacing: .4px;
+  }
+  .badge-pdf     { background:rgba(239,68,68,.15);   color:#fca5a5; border-color:rgba(239,68,68,.3); }
+  .badge-image   { background:rgba(16,185,129,.15);  color:#6ee7b7; border-color:rgba(16,185,129,.3); }
+  .badge-video   { background:rgba(139,92,246,.15);  color:#c4b5fd; border-color:rgba(139,92,246,.3); }
+  .badge-audio   { background:rgba(245,158,11,.15);  color:#fcd34d; border-color:rgba(245,158,11,.3); }
+  .badge-text    { background:rgba(59,130,246,.15);  color:#93c5fd; border-color:rgba(59,130,246,.3); }
+  .badge-office  { background:rgba(99,102,241,.15);  color:#a5b4fc; border-color:rgba(99,102,241,.3); }
+  .badge-archive { background:rgba(234,179,8,.15);   color:#fde68a; border-color:rgba(234,179,8,.3); }
+  .badge-other   { background:rgba(107,114,128,.15); color:#d1d5db; border-color:rgba(107,114,128,.3); }
+</style>
+{% endblock %}
+
+{% block content %}
+
+  <!-- Header común -->
+  <div class="view-header">
+    <a href="{{ url_for('main.index') }}" class="btn-back">
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
+        <path fill-rule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0z"/>
+      </svg>
+      Volver
+    </a>
+    <div class="view-header-info">
+      <h1>{{ document.filename }}</h1>
+      <div class="meta">
+        <span class="type-badge-sm badge-{{ document.category }}">{{ document.extension }}</span>
+        <span>
+          {% set kb = document.size / 1024 %}
+          {% if kb >= 1024 %}{{ (kb/1024)|round(1) }} MB{% else %}{{ kb|round(1) }} KB{% endif %}
+        </span>
+        <span>{{ document.upload_date.strftime('%d %b %Y · %H:%M') }}</span>
+      </div>
+    </div>
+    <a href="{{ url_for('main.serve_file', filename=document.filename) }}"
+       class="btn-icon btn-dl" download>
+      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
+        <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/>
+        <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/>
+      </svg>
+      Descargar
+    </a>
+  </div>
+
+  {# ══════════════════════════════════════════
+     PDF
+  ══════════════════════════════════════════ #}
+  {% if document.category == 'pdf' %}
+
+  <div class="pdf-toolbar">
+    <button class="btn-tool" id="btn-prev" disabled>
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M11.354 1.646a.5.5 0 0 1 0 .708L5.707 8l5.647 5.646a.5.5 0 0 1-.708.708l-6-6a.5.5 0 0 1 0-.708l6-6a.5.5 0 0 1 .708 0z"/></svg>
+      Anterior
+    </button>
+    <span class="page-info" id="page-info">— / —</span>
+    <button class="btn-tool" id="btn-next" disabled>
+      Siguiente
+      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M4.646 1.646a.5.5 0 0 1 .708 0l6 6a.5.5 0 0 1 0 .708l-6 6a.5.5 0 0 1-.708-.708L10.293 8 4.646 2.354a.5.5 0 0 1 0-.708z"/></svg>
+    </button>
+    <div class="toolbar-sep"></div>
+    <button class="btn-tool" id="btn-zoom-out"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M6.5 1a5.5 5.5 0 1 0 0 11A5.5 5.5 0 0 0 6.5 1zM0 6.5a6.5 6.5 0 1 1 11.999 3.292l3.354 3.355a.5.5 0 0 1-.707.708l-3.355-3.354A6.5 6.5 0 0 1 0 6.5zm3 0a.5.5 0 0 1 .5-.5h6a.5.5 0 0 1 0 1h-6a.5.5 0 0 1-.5-.5z"/></svg></button>
+    <select class="zoom-select" id="zoom-select">
+      <option value="0.5">50%</option><option value="0.75">75%</option>
+      <option value="1" selected>100%</option><option value="1.25">125%</option>
+      <option value="1.5">150%</option><option value="2">200%</option>
+    </select>
+    <button class="btn-tool" id="btn-zoom-in"><svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="currentColor" viewBox="0 0 16 16"><path d="M6.5 1a5.5 5.5 0 1 0 0 11A5.5 5.5 0 0 0 6.5 1zM0 6.5a6.5 6.5 0 1 1 11.999 3.292l3.354 3.355a.5.5 0 0 1-.707.708l-3.355-3.354A6.5 6.5 0 0 1 0 6.5zm6 0a.5.5 0 0 1 .5-.5h2.5V3.5a.5.5 0 0 1 1 0V6h2.5a.5.5 0 0 1 0 1H10v2.5a.5.5 0 0 1-1 0V7H6.5a.5.5 0 0 1-.5-.5z"/></svg></button>
+    <div class="toolbar-sep"></div>
+    <button class="btn-tool" id="btn-fit">Ajustar</button>
+    <div class="toolbar-spacer"></div>
+    <button class="btn-tool" id="btn-all-pages">Todas las páginas</button>
+  </div>
+
+  <div class="pdf-scroll-area" id="pdf-scroll-area">
+    <div class="pdf-loading" id="pdf-loading">
+      <div class="spinner"></div>
+      <span>Cargando documento…</span>
+    </div>
+  </div>
+
+  {# ══════════════════════════════════════════
+     IMAGE
+  ══════════════════════════════════════════ #}
+  {% elif document.category == 'image' %}
+  <div class="img-viewer">
+    <img src="{{ url_for('main.serve_file', filename=document.filename) }}"
+         alt="{{ document.filename }}">
+  </div>
+
+  {# ══════════════════════════════════════════
+     VIDEO
+  ══════════════════════════════════════════ #}
+  {% elif document.category == 'video' %}
+  <div class="media-viewer">
+    <video controls preload="metadata">
+      <source src="{{ url_for('main.serve_file', filename=document.filename) }}">
+      Tu navegador no soporta la reproducción de vídeo.
+    </video>
+  </div>
+
+  {# ══════════════════════════════════════════
+     AUDIO
+  ══════════════════════════════════════════ #}
+  {% elif document.category == 'audio' %}
+  <div class="audio-viewer">
+    <div class="audio-icon">
+      <svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" fill="white" viewBox="0 0 16 16">
+        <path d="M9 13c0 1.105-1.12 2-2.5 2S4 14.105 4 13s1.12-2 2.5-2 2.5.895 2.5 2z"/>
+        <path fill-rule="evenodd" d="M9 3v10H8V3h1z"/>
+        <path d="M8 2.82a1 1 0 0 1 .804-.98l3-.6A1 1 0 0 1 13 2.22V4L8 5V2.82z"/>
+      </svg>
+    </div>
+    <div style="text-align:center">
+      <div style="font-weight:700;margin-bottom:.25rem">{{ document.filename }}</div>
+      <div style="font-size:.8rem;color:var(--text-secondary)">Archivo de audio</div>
+    </div>
+    <audio controls preload="metadata" style="width:100%;max-width:480px">
+      <source src="{{ url_for('main.serve_file', filename=document.filename) }}">
+      Tu navegador no soporta la reproducción de audio.
+    </audio>
+  </div>
+
+  {# ══════════════════════════════════════════
+     TEXT
+  ══════════════════════════════════════════ #}
+  {% elif document.category == 'text' %}
+  <div class="text-viewer">
+    <pre id="text-content">Cargando…</pre>
+  </div>
+
+  {# ══════════════════════════════════════════
+     OFFICE
+  ══════════════════════════════════════════ #}
+  {% elif document.category == 'office' %}
+  <div class="office-viewer">
+    <iframe
+      src="https://view.officeapps.live.com/op/embed.aspx?src={{ file_url | urlencode }}"
+      title="{{ document.filename }}">
+    </iframe>
+  </div>
+
+  {# ══════════════════════════════════════════
+     ARCHIVE / OTHER → solo descarga
+  ══════════════════════════════════════════ #}
+  {% else %}
+  <div class="download-viewer">
+    <div class="dl-icon">
+      <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" fill="var(--text-secondary)" viewBox="0 0 16 16">
+        <path d="M4 0h5.293A1 1 0 0 1 10 .293L13.707 4a1 1 0 0 1 .293.707V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2zm5.5 1.5v2.5a1 1 0 0 0 1 1h2.5L9.5 1.5z"/>
+      </svg>
+    </div>
+    <h3>Vista previa no disponible</h3>
+    <p>Este tipo de archivo no se puede previsualizar.<br>Descárgalo para abrirlo en tu dispositivo.</p>
+    <a href="{{ url_for('main.serve_file', filename=document.filename) }}"
+       class="btn-download-big" download>
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+        <path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/>
+        <path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/>
+      </svg>
+      Descargar {{ document.filename }}
+    </a>
+  </div>
+  {% endif %}
+
+  {# ══════════════════════════════════════════
+     HERRAMIENTAS DE CONVERSIÓN
+  ══════════════════════════════════════════ #}
+  {% set has_tools = document.category in ['pdf','image','video','audio'] %}
+  {% if has_tools %}
+  <div class="tools-panel" id="tools-panel">
+    <div class="tools-panel-header" id="tools-toggle">
+      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+        <path d="M1 0 0 1l2.2 3.081a1 1 0 0 0 .815.419h.07a1 1 0 0 1 .708.293l2.675 2.675-2.617 2.654A3.003 3.003 0 0 0 0 13a3 3 0 1 0 5.878-.851l2.654-2.617.968.968-.305.914a1 1 0 0 0 .242 1.023l3.27 3.27a.997.997 0 0 0 1.414 0l1.586-1.586a.997.997 0 0 0 0-1.414l-3.27-3.27a1 1 0 0 0-1.023-.242L10.5 9.5l-.96-.96 2.68-2.643A3.005 3.005 0 0 0 16 3c0-.269-.035-.53-.102-.777l-2.14 2.141L12 4l-.364-1.757L13.777.102a3 3 0 0 0-3.675 3.68L7.462 6.46 4.793 3.793a1 1 0 0 1-.293-.707v-.071a1 1 0 0 0-.419-.814L1 0zm9.646 10.646a.5.5 0 0 1 .708 0l2.914 2.915a.5.5 0 0 1-.707.707l-2.915-2.914a.5.5 0 0 1 0-.708zM3 11l.471.242.529.026.287.445.445.287.026.529L5 13l-.242.471-.026.529-.445.287-.287.445-.529.026L3 15l-.471-.242L2 14.732l-.287-.445L1.268 14l-.026-.529L1 13l.242-.471.026-.529.445-.287.287-.445.529-.026L3 11z"/>
+      </svg>
+      <h3>Herramientas de conversión</h3>
+      <svg class="chevron" xmlns="http://www.w3.org/2000/svg" width="14" height="14" fill="currentColor" viewBox="0 0 16 16">
+        <path fill-rule="evenodd" d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
+      </svg>
+    </div>
+    <div class="tools-body">
+
+      {% if document.category == 'pdf' %}
+        <a class="tool-btn" data-conv="pdf_to_word" href="#">
+          <span class="tool-icon">📝</span> PDF → Word <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="pdf_to_images" href="#">
+          <span class="tool-icon">🖼️</span> PDF → Imágenes (ZIP) <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="compress_pdf" href="#">
+          <span class="tool-icon">🗜️</span> Comprimir PDF <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="ocr_to_text" href="#">
+          <span class="tool-icon">📋</span> Extraer texto (.txt) <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="ocr_to_word" href="#">
+          <span class="tool-icon">📄</span> Extraer texto (.docx) <span class="tool-arrow">↓</span>
+        </a>
+
+      {% elif document.category == 'image' %}
+        {# Smart optimization suggestion banner #}
+        {% if document.size > 500000 %}
+        <div style="width:100%;background:rgba(99,102,241,.1);border:1px solid rgba(99,102,241,.25);border-radius:var(--radius-sm);padding:.6rem 1rem;font-size:.78rem;color:var(--text-secondary);margin-bottom:.25rem;">
+          💡 Este archivo pesa <strong>{{ (document.size/1048576)|round(1) }} MB</strong>.
+          {% if document.size > 2000000 %}Optimízalo para enviarlo por email o WhatsApp sin perder calidad notable.
+          {% else %}Puedes reducirlo para WhatsApp o email con un solo clic.{% endif %}
+        </div>
+        {% endif %}
+        <a class="tool-btn" data-conv="optimize_whatsapp" href="#">
+          <span class="tool-icon">💬</span> Optimizar para WhatsApp <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="optimize_email" href="#">
+          <span class="tool-icon">📧</span> Optimizar para email <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="ocr_to_text" href="#">
+          <span class="tool-icon">🔍</span> Reconocer texto (OCR → .txt) <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="ocr_to_word" href="#">
+          <span class="tool-icon">📝</span> Reconocer texto (OCR → .docx) <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="image_to_pdf" href="#">
+          <span class="tool-icon">📄</span> Imagen → PDF <span class="tool-arrow">↓</span>
+        </a>
+        {% if document.extension != 'jpg' and document.extension != 'jpeg' %}
+        <a class="tool-btn" data-conv="image_to_jpg" href="#">
+          <span class="tool-icon">🖼️</span> Convertir a JPG <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+        {% if document.extension != 'png' %}
+        <a class="tool-btn" data-conv="image_to_png" href="#">
+          <span class="tool-icon">🖼️</span> Convertir a PNG <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+        {% if document.extension != 'webp' %}
+        <a class="tool-btn" data-conv="image_to_webp" href="#">
+          <span class="tool-icon">🌐</span> Convertir a WebP <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+
+      {% elif document.category == 'video' %}
+        <a class="tool-btn" data-conv="video_to_mp3" href="#">
+          <span class="tool-icon">🎵</span> Extraer audio (MP3) <span class="tool-arrow">↓</span>
+        </a>
+        <a class="tool-btn" data-conv="video_to_wav" href="#">
+          <span class="tool-icon">🎵</span> Extraer audio (WAV) <span class="tool-arrow">↓</span>
+        </a>
+
+      {% elif document.category == 'audio' %}
+        {% if document.extension != 'mp3' %}
+        <a class="tool-btn" data-conv="audio_to_mp3" href="#">
+          <span class="tool-icon">🎧</span> Convertir a MP3 <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+        {% if document.extension != 'wav' %}
+        <a class="tool-btn" data-conv="audio_to_wav" href="#">
+          <span class="tool-icon">🎧</span> Convertir a WAV <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+        {% if document.extension != 'ogg' %}
+        <a class="tool-btn" data-conv="audio_to_ogg" href="#">
+          <span class="tool-icon">🎧</span> Convertir a OGG <span class="tool-arrow">↓</span>
+        </a>
+        {% endif %}
+      {% endif %}
+
+      <p class="tools-note">La conversión se procesará en el servidor y el archivo resultante se descargará automáticamente.</p>
+    </div>
+  </div>
+  {% endif %}
+
+{% endblock %}
+
+{% block scripts %}
+{% if document.category == 'pdf' %}
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script>
+  const PDF_URL = "{{ file_url }}";
+  pdfjsLib.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  let pdfDoc=null, currentPage=1, scale=1.0, showAll=false;
+  const ZOOM_STEPS=[0.5,0.75,1,1.25,1.5,2];
+  const pageCache=new Map();
+  let activeRenderTask=null;
+
+  const scrollArea=document.getElementById('pdf-scroll-area');
+  const loadingEl=document.getElementById('pdf-loading');
+  const pageInfo=document.getElementById('page-info');
+  const btnPrev=document.getElementById('btn-prev');
+  const btnNext=document.getElementById('btn-next');
+  const zoomSelect=document.getElementById('zoom-select');
+  const btnZoomIn=document.getElementById('btn-zoom-in');
+  const btnZoomOut=document.getElementById('btn-zoom-out');
+  const btnFit=document.getElementById('btn-fit');
+  const btnAllPages=document.getElementById('btn-all-pages');
+
+  function cacheKey(n,s){return`${n}_${s}`;}
+  function getW(){return scrollArea.clientWidth-32;}
+  function computeScale(page){
+    const cw=getW(), nat=page.getViewport({scale:1}).width, fit=cw/nat;
+    return showAll?fit*Math.min(scale,1.5):(scale<0.5?fit*scale:scale);
+  }
+  function startRender(page,fs){
+    const vp=page.getViewport({scale:fs});
+    const c=document.createElement('canvas');
+    c.className='pdf-page-canvas'; c.width=vp.width; c.height=vp.height;
+    c.style.width=Math.min(vp.width,getW())+'px';
+    const rt=page.render({canvasContext:c.getContext('2d'),viewport:vp});
+    return{canvas:c,renderTask:rt};
+  }
+  async function renderToCache(num){
+    const key=cacheKey(num,scale);
+    if(pageCache.has(key))return pageCache.get(key).canvas;
+    const page=await pdfDoc.getPage(num);
+    const{canvas,renderTask}=startRender(page,computeScale(page));
+    pageCache.set(key,{canvas,renderTask});
+    await renderTask.promise.catch(()=>{});
+    return canvas;
+  }
+  async function showPage(num){
+    updateUI();
+    const key=cacheKey(num,scale);
+    if(pageCache.has(key)){
+      await pageCache.get(key).renderTask.promise.catch(()=>{});
+      swapCanvas(pageCache.get(key).canvas);
+      prefetch(num); return;
+    }
+    if(activeRenderTask){activeRenderTask.cancel();activeRenderTask=null;}
+    const page=await pdfDoc.getPage(num);
+    const{canvas,renderTask}=startRender(page,computeScale(page));
+    activeRenderTask=renderTask;
+    pageCache.set(key,{canvas,renderTask});
+    try{await renderTask.promise;}catch(e){if(e?.name==='RenderingCancelledException')return;}
+    activeRenderTask=null; swapCanvas(canvas); prefetch(num);
+  }
+  function swapCanvas(c){scrollArea.querySelectorAll('canvas').forEach(x=>x.remove());scrollArea.appendChild(c);scrollArea.scrollTop=0;}
+  function prefetch(num){[num+1,num+2,num-1].forEach(n=>{if(n>=1&&n<=pdfDoc.numPages&&!pageCache.has(cacheKey(n,scale)))renderToCache(n);});}
+  async function renderAll(){
+    scrollArea.querySelectorAll('canvas').forEach(c=>c.remove()); updateUI();
+    const phs=[];
+    for(let i=1;i<=pdfDoc.numPages;i++){const ph=document.createElement('div');ph.style.cssText='height:4px';ph.dataset.page=i;scrollArea.appendChild(ph);phs.push(ph);}
+    for(let s=1;s<=pdfDoc.numPages;s+=4){
+      await Promise.all(Array.from({length:4},(_, j)=>{const i=s+j;if(i>pdfDoc.numPages)return;return renderToCache(i).then(c=>{c.dataset.page=i;phs[i-1].replaceWith(c);});}).filter(Boolean));
+    }
+  }
+  function clearCache(){pageCache.clear();}
+  function updateUI(){
+    if(!pdfDoc)return;
+    pageInfo.textContent=`${currentPage} / ${pdfDoc.numPages}`;
+    btnPrev.disabled=showAll||currentPage<=1;
+    btnNext.disabled=showAll||currentPage>=pdfDoc.numPages;
+    zoomSelect.value=ZOOM_STEPS.includes(scale)?scale:'';
+    btnAllPages.textContent=showAll?'Página a página':'Todas las páginas';
+  }
+  pdfjsLib.getDocument({url:PDF_URL,disableRange:false,disableStream:false}).promise.then(pdf=>{
+    pdfDoc=pdf; loadingEl.remove(); showPage(currentPage);
+  }).catch(err=>{loadingEl.innerHTML=`<p style="color:#fca5a5">Error: ${err.message}</p>`;});
+
+  btnPrev.addEventListener('click',()=>{if(currentPage>1){currentPage--;showPage(currentPage);}});
+  btnNext.addEventListener('click',()=>{if(pdfDoc&&currentPage<pdfDoc.numPages){currentPage++;showPage(currentPage);}});
+  let zoomTimer=null;
+  function applyZoom(){clearTimeout(zoomTimer);zoomTimer=setTimeout(()=>{clearCache();showAll?renderAll():showPage(currentPage);},120);}
+  zoomSelect.addEventListener('change',()=>{scale=parseFloat(zoomSelect.value);applyZoom();});
+  btnZoomIn.addEventListener('click',()=>{const i=ZOOM_STEPS.indexOf(scale);scale=i<ZOOM_STEPS.length-1?ZOOM_STEPS[i+1]:Math.min(scale+0.25,3);zoomSelect.value=ZOOM_STEPS.includes(scale)?scale:'';applyZoom();});
+  btnZoomOut.addEventListener('click',()=>{const i=ZOOM_STEPS.indexOf(scale);scale=i>0?ZOOM_STEPS[i-1]:Math.max(scale-0.25,0.25);zoomSelect.value=ZOOM_STEPS.includes(scale)?scale:'';applyZoom();});
+  btnFit.addEventListener('click',()=>{scale=1;zoomSelect.value='1';clearCache();showAll?renderAll():showPage(currentPage);});
+  btnAllPages.addEventListener('click',()=>{showAll=!showAll;clearCache();showAll?renderAll():showPage(currentPage);});
+  document.addEventListener('keydown',e=>{
+    if(!pdfDoc||showAll)return;
+    if(e.key==='ArrowRight'||e.key==='ArrowDown'){if(currentPage<pdfDoc.numPages){currentPage++;showPage(currentPage);}}
+    else if(e.key==='ArrowLeft'||e.key==='ArrowUp'){if(currentPage>1){currentPage--;showPage(currentPage);}}
+  });
+</script>
+
+{% elif document.category == 'text' %}
+<script>
+  fetch("{{ url_for('main.serve_file', filename=document.filename) }}")
+    .then(r => r.text())
+    .then(text => { document.getElementById('text-content').textContent = text; })
+    .catch(() => { document.getElementById('text-content').textContent = 'No se pudo cargar el archivo.'; });
+</script>
+{% endif %}
+
+{# ── Tools panel JS (always) ── #}
+<script>
+(function() {
+  const panel  = document.getElementById('tools-panel');
+  const toggle = document.getElementById('tools-toggle');
+  if (!panel) return;
+
+  toggle.addEventListener('click', () => panel.classList.toggle('open'));
+
+  panel.querySelectorAll('.tool-btn[data-conv]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.preventDefault();
+      if (btn.classList.contains('working')) return;
+      const conv = btn.dataset.conv;
+      const url  = '{{ url_for("main.convert", doc_id=document.id) }}?type=' + conv;
+
+      btn.classList.add('working');
+      const orig = btn.innerHTML;
+      btn.innerHTML = btn.innerHTML.replace(/↓<\/span>$/, '…</span>');
+
+      const a = document.createElement('a');
+      a.style.display = 'none';
+      a.href = url;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+
+      setTimeout(() => {
+        btn.classList.remove('working');
+        btn.innerHTML = orig;
+      }, 4000);
+    });
+  });
+})();
+</script>
+{% endblock %}
