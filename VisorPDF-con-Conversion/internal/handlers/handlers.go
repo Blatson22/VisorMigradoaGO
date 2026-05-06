@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -97,7 +98,7 @@ func New(cfg *config.Config, st *store.JSONStore, logger *log.Logger) (*Handler,
 		"printf":       fmt.Sprintf,
 	}
 
-	tmpl, err := template.New("").Funcs(funcMap).ParseFS(web.TemplateFS, "templates/*.html")
+	tmpl, err := template.New("").Funcs(funcMap).ParseFS(web.TemplateFS, "templates/index.html", "templates/view.html")
 	if err != nil {
 		return nil, err
 	}
@@ -122,8 +123,12 @@ func (h *Handler) Routes() chi.Router {
 	r.Get("/convert/{id}", h.Convert)
 	r.Post("/merge", h.Merge)
 
-	fs := http.FileServer(http.FS(web.StaticFS))
-	r.Handle("/static/*", http.StripPrefix("/static/", fs))
+	staticFS, err := fs.Sub(web.StaticFS, "static")
+	if err != nil {
+		h.logger.Fatalf("static files: %v", err)
+	}
+	fileServer := http.FileServer(http.FS(staticFS))
+	r.Handle("/static/*", http.StripPrefix("/static/", fileServer))
 
 	return r
 }
